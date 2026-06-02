@@ -1127,7 +1127,7 @@
         // Download Single PDF — no auth required
         window.downloadSingle = async function (id) {
             const item = filesData.find(f => f.id === id);
-            if (item) {
+            if (item && isNameValid(item.extractedName, item.status)) {
                 const dlBtn = document.querySelector(`#card-${item.id} .dl-btn`);
                 let originalText = '';
                 if (dlBtn) {
@@ -1183,9 +1183,9 @@
 
         // Download All — no auth required, sequential with delay to avoid popup blocking
         downloadAllBtn.addEventListener('click', async () => {
-            const doneItems = filesData.filter(f => f.status === 'Done');
+            const doneItems = filesData.filter(f => isNameValid(f.extractedName, f.status));
             if (doneItems.length === 0) {
-                showNetworkToast('⚠ No completed items to download yet', '#f59e0b');
+                showNetworkToast('⚠ No completed items with valid patient names to download yet', '#f59e0b');
                 return;
             }
 
@@ -1474,6 +1474,13 @@
             });
         }
 
+        function isNameValid(name, status) {
+            if (status !== 'Done') return false;
+            if (!name) return false;
+            const lower = name.toLowerCase();
+            return !lower.includes('unknown') && !lower.includes('patient');
+        }
+
         function updateCardDOM(item) {
             let card = document.getElementById(`card-${item.id}`);
 
@@ -1531,7 +1538,12 @@
             }
 
             const dlBtn = card.querySelector('.dl-btn');
-            dlBtn.disabled = item.status !== 'Done';
+            if (isNameValid(item.extractedName, item.status)) {
+                dlBtn.style.display = 'inline-block';
+                dlBtn.disabled = false;
+            } else {
+                dlBtn.style.display = 'none';
+            }
         }
 
         // ─── Process Logic (Persistent Worker Pool) ─────────────────────────────
