@@ -1098,8 +1098,6 @@
             }
             if (addedCount > 0) {
                 updateUI();
-                // Show search box once files are added
-                document.getElementById('search-container').classList.add('visible');
                 newItems.forEach(item => {
                     if (item.isHeic) scheduleHEIC(item);
                 });
@@ -1114,9 +1112,6 @@
             filesData.forEach(item => URL.revokeObjectURL(item.url));
             filesData = [];
             updateUI();
-            // Hide search box when no files
-            document.getElementById('search-input').value = '';
-            document.getElementById('search-container').classList.remove('visible');
             applySearchFilter();
         });
 
@@ -1148,10 +1143,6 @@
                 filesData.splice(filesData.indexOf(item), 1);
                 updateUI();
                 applySearchFilter();
-                if (filesData.length === 0) {
-                    document.getElementById('search-input').value = '';
-                    document.getElementById('search-container').classList.remove('visible');
-                }
             }
         };
 
@@ -1221,10 +1212,6 @@
 
             updateUI();
             applySearchFilter();
-            if (filesData.length === 0) {
-                document.getElementById('search-input').value = '';
-                document.getElementById('search-container').classList.remove('visible');
-            }
         });
 
         // ─── Session Persistence (per-user, with offline resume) ──────────────────
@@ -1412,6 +1399,18 @@
             const processing = filesData.filter(f => f.status === 'Processing').length;
             const done = filesData.filter(f => f.status === 'Done').length;
             const errors = filesData.filter(f => f.status === 'Error').length;
+
+            // Toggle Search Box Visibility
+            const searchContainer = document.getElementById('search-container');
+            if (searchContainer) {
+                if (total > 0) {
+                    searchContainer.classList.add('visible');
+                } else {
+                    searchContainer.classList.remove('visible');
+                    const searchInput = document.getElementById('search-input');
+                    if (searchInput) searchInput.value = '';
+                }
+            }
 
             document.getElementById('stat-total').textContent = total;
             document.getElementById('stat-pending').textContent = pending;
