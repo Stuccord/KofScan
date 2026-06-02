@@ -1,0 +1,1618 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>KofScan </title>
+
+    <!-- Fonts -->
+    <link
+        href="https://fonts.googleapis.com/css2?family=Exo+2:wght@400;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap"
+        rel="stylesheet">
+
+    <!-- jsPDF from CDNJS -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+    <!-- heic2any for HEIC support -->
+    <script src="https://unpkg.com/heic2any@0.0.4/dist/heic2any.min.js"></script>
+
+    <!-- localForage for IndexedDB storage -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/localforage/1.10.0/localforage.min.js"></script>
+
+    <style>
+        :root {
+            --bg-black: #050810;
+            --nebula-blue: #0a1628;
+            --electric-cyan: #00d4ff;
+            --plasma-violet: #7c3aed;
+            --star-white: #e8f4fd;
+            --glass-bg: rgba(10, 22, 40, 0.7);
+            --glass-border: rgba(0, 212, 255, 0.15);
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: var(--bg-black);
+            color: var(--star-white);
+            font-family: 'IBM Plex Mono', monospace;
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        h1,
+        h2,
+        h3,
+        .btn-font {
+            font-family: 'Exo 2', sans-serif;
+        }
+
+        /* Noise Overlay */
+        #noise-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            pointer-events: none;
+            z-index: 9999;
+            opacity: 0.03;
+            background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E");
+        }
+
+        /* Star field */
+        #stars-container {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 0;
+            pointer-events: none;
+            overflow: hidden;
+        }
+
+        .star {
+            position: absolute;
+            background: var(--star-white);
+            border-radius: 50%;
+            animation: twinkle infinite ease-in-out;
+        }
+
+        @keyframes twinkle {
+
+            0%,
+            100% {
+                opacity: 0.2;
+                transform: scale(0.8);
+            }
+
+            50% {
+                opacity: 1;
+                transform: scale(1.2);
+                box-shadow: 0 0 4px var(--star-white);
+            }
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 30px 20px;
+            position: relative;
+            z-index: 10;
+        }
+
+        /* Frosted Glass Panels */
+        .glass-panel {
+            background: var(--glass-bg);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid var(--glass-border);
+            border-radius: 16px;
+        }
+
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 15px 30px;
+            margin-bottom: 30px;
+            box-shadow: 0 0 30px rgba(0, 212, 255, 0.05);
+        }
+
+        .logo-container {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+        }
+
+        .logo-title {
+            margin: 0;
+            font-size: 2rem;
+            font-weight: 700;
+            color: var(--star-white);
+            text-shadow: 0 0 10px rgba(0, 212, 255, 0.6), 0 0 20px rgba(0, 212, 255, 0.4);
+            letter-spacing: 1px;
+        }
+
+        .api-input {
+            background: rgba(0, 0, 0, 0.4);
+            border: 1px solid rgba(0, 212, 255, 0.4);
+            border-radius: 8px;
+            padding: 12px 20px;
+            color: var(--electric-cyan);
+            font-family: 'IBM Plex Mono', monospace;
+            width: 320px;
+            outline: none;
+            box-shadow: inset 0 0 15px rgba(0, 0, 0, 0.6);
+            transition: all 0.3s ease;
+        }
+
+        .api-input:focus {
+            border-color: var(--electric-cyan);
+            box-shadow: inset 0 0 15px rgba(0, 0, 0, 0.6), 0 0 15px rgba(0, 212, 255, 0.2);
+        }
+
+        .api-input::placeholder {
+            color: rgba(0, 212, 255, 0.3);
+        }
+
+        /* Controls Panel */
+        .controls {
+            display: flex;
+            gap: 20px;
+            flex-wrap: wrap;
+            align-items: center;
+            padding: 20px 30px;
+            margin-bottom: 25px;
+        }
+
+        .select-input {
+            background: rgba(0, 0, 0, 0.4);
+            border: 1px solid rgba(0, 212, 255, 0.3);
+            color: var(--electric-cyan);
+            border-radius: 8px;
+            padding: 8px 15px;
+            font-family: 'IBM Plex Mono', monospace;
+            outline: none;
+            cursor: pointer;
+        }
+
+        .select-input option {
+            background: var(--bg-black);
+        }
+
+        /* Buttons */
+        button {
+            font-family: 'Exo 2', sans-serif;
+            border: none;
+            cursor: pointer;
+            border-radius: 999px;
+            padding: 10px 24px;
+            font-size: 1rem;
+            font-weight: 600;
+            transition: all 0.3s ease;
+            color: #fff;
+            letter-spacing: 0.5px;
+        }
+
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            filter: grayscale(1);
+        }
+
+        .btn-primary {
+            background: linear-gradient(90deg, var(--electric-cyan), var(--plasma-violet));
+            box-shadow: 0 0 15px rgba(0, 212, 255, 0.4);
+        }
+
+        .btn-primary:not(:disabled):hover {
+            box-shadow: 0 0 25px rgba(0, 212, 255, 0.8);
+            transform: scale(1.03);
+        }
+
+        .btn-secondary {
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+
+        .btn-secondary:not(:disabled):hover {
+            background: rgba(255, 255, 255, 0.15);
+            border-color: rgba(255, 255, 255, 0.4);
+        }
+
+        @keyframes pulseGlowBtn {
+
+            0%,
+            100% {
+                box-shadow: 0 0 15px rgba(0, 212, 255, 0.4);
+            }
+
+            50% {
+                box-shadow: 0 0 30px rgba(0, 212, 255, 0.9), 0 0 40px rgba(124, 58, 237, 0.7);
+                transform: scale(1.02);
+            }
+        }
+
+        .active-pulse {
+            animation: pulseGlowBtn 1.5s infinite;
+        }
+
+        /* Stats & Progress */
+        .stats-bar {
+            display: flex;
+            justify-content: space-between;
+            padding: 15px 30px;
+            background: rgba(0, 0, 0, 0.3);
+            border-radius: 999px;
+            margin-bottom: 25px;
+            font-size: 1rem;
+            color: #a1b0c0;
+            border: 1px solid rgba(255, 255, 255, 0.05);
+        }
+
+        .stats-bar strong {
+            font-size: 1.2rem;
+            margin-left: 8px;
+        }
+
+        .progress-container {
+            width: 100%;
+            height: 4px;
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 4px;
+            overflow: hidden;
+            position: relative;
+            margin-bottom: 10px;
+        }
+
+        .progress-bar {
+            height: 100%;
+            width: 0%;
+            background: var(--electric-cyan);
+            box-shadow: 0 0 15px var(--electric-cyan), 0 0 30px var(--electric-cyan);
+            transition: width 0.4s ease;
+            border-radius: 4px;
+        }
+
+        .progress-text {
+            text-align: right;
+            color: var(--electric-cyan);
+            font-size: 0.9rem;
+            margin-bottom: 30px;
+            text-shadow: 0 0 8px rgba(0, 212, 255, 0.5);
+        }
+
+        /* Drop Zone */
+        #drop-zone {
+            width: 100%;
+            box-sizing: border-box;
+            padding: 80px 20px;
+            text-align: center;
+            background: rgba(10, 22, 40, 0.4);
+            border: 2px dashed rgba(0, 212, 255, 0.3);
+            font-size: 1.3rem;
+            color: #a1b0c0;
+            transition: all 0.4s ease;
+            animation: breath 4s infinite ease-in-out;
+            margin-bottom: 40px;
+            cursor: pointer;
+            position: relative;
+            overflow: hidden;
+        }
+
+        #drop-zone::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: radial-gradient(circle at center, rgba(0, 212, 255, 0.1) 0%, transparent 70%);
+            opacity: 0;
+            transition: opacity 0.4s;
+        }
+
+        #drop-zone:hover::before {
+            opacity: 1;
+        }
+
+        #drop-zone.drag-over {
+            border-color: var(--electric-cyan);
+            background: rgba(0, 212, 255, 0.05);
+            box-shadow: inset 0 0 40px rgba(0, 212, 255, 0.15);
+            color: var(--electric-cyan);
+            animation: none;
+            transform: scale(1.01);
+        }
+
+        @keyframes breath {
+            0%,
+            100% {
+                transform: translateY(0);
+            }
+
+            50% {
+                transform: translateY(-8px);
+            }
+        }
+
+        .drop-icon {
+            font-size: 2.5rem;
+            margin-bottom: 15px;
+            filter: drop-shadow(0 0 10px rgba(255, 255, 255, 0.2));
+        }
+
+        .drop-title {
+            font-family: 'Exo 2', sans-serif;
+            font-weight: 600;
+            font-size: 1.5rem;
+            margin-bottom: 8px;
+        }
+
+        /* Card Grid */
+        #card-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+            gap: 25px;
+        }
+
+        .card {
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            position: relative;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+        }
+
+        @keyframes drift {
+            0% {
+                transform: translateY(0px) rotate(0deg);
+            }
+
+            100% {
+                transform: translateY(-6px) rotate(0.5deg);
+            }
+        }
+
+        .status-dot {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            display: inline-block;
+        }
+
+        .status-pending {
+            background: #64748b;
+            box-shadow: 0 0 8px #64748b;
+        }
+
+        .status-processing {
+            background: #f59e0b;
+            box-shadow: 0 0 12px #f59e0b;
+            animation: pulseGlow 1.5s infinite;
+        }
+
+        .status-done {
+            background: var(--electric-cyan);
+            box-shadow: 0 0 12px var(--electric-cyan);
+        }
+
+        .status-error {
+            background: #ef4444;
+            box-shadow: 0 0 12px #ef4444;
+        }
+
+        @keyframes pulseGlow {
+
+            0%,
+            100% {
+                transform: scale(1);
+                opacity: 0.8;
+                box-shadow: 0 0 8px currentColor;
+            }
+
+            50% {
+                transform: scale(1.3);
+                opacity: 1;
+                box-shadow: 0 0 16px currentColor;
+            }
+        }
+
+        .remove-btn {
+            background: transparent;
+            color: #64748b;
+            padding: 4px 8px;
+            font-size: 1.2rem;
+            line-height: 1;
+            border-radius: 4px;
+            border: none;
+        }
+
+        .remove-btn:hover:not(:disabled) {
+            color: #ef4444;
+            background: rgba(239, 68, 68, 0.1);
+        }
+
+        .card-img {
+            width: 100%;
+            height: 140px;
+            object-fit: cover;
+            border-radius: 8px;
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            background: #000;
+        }
+
+        .card-filename {
+            font-size: 0.85rem;
+            color: #94a3b8;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .card-extracted-name {
+            font-size: 1.05rem;
+            font-weight: 600;
+            color: var(--star-white);
+            min-height: 1.5em;
+        }
+
+        .card-action-btn {
+            flex: 1;
+            background: rgba(0, 212, 255, 0.08);
+            border: 1px solid rgba(0, 212, 255, 0.3);
+            font-size: 0.9rem;
+            box-shadow: 0 0 10px rgba(0, 212, 255, 0.05);
+            padding: 8px 12px;
+            color: var(--electric-cyan);
+        }
+
+        .card-action-btn:not(:disabled):hover {
+            background: rgba(0, 212, 255, 0.15);
+            box-shadow: 0 0 15px rgba(0, 212, 255, 0.3);
+            color: #fff;
+        }
+
+        /* Refined Responsive Adjustments */
+        @media (max-width: 992px) {
+            header {
+                flex-direction: column;
+                gap: 25px;
+                text-align: center;
+                padding: 30px 20px;
+            }
+
+            .logo-container {
+                flex-direction: column;
+                gap: 12px;
+            }
+
+            .api-input {
+                width: 100%;
+                max-width: 100%;
+                box-sizing: border-box;
+                font-size: 0.9rem;
+            }
+            
+            #header-login-btn {
+                width: 100%;
+                max-width: 400px;
+            }
+        }
+
+        @media (max-width: 768px) {
+            .container {
+                padding: 20px 15px;
+            }
+
+            .controls {
+                padding: 25px 20px;
+                gap: 20px;
+            }
+
+            .stats-bar {
+                flex-direction: column;
+                gap: 15px;
+                align-items: stretch;
+                padding: 25px 20px;
+                border-radius: 20px;
+                background: rgba(0, 0, 0, 0.4);
+            }
+
+            #drop-zone {
+                padding: 60px 20px;
+                font-size: 1.1rem;
+                border-radius: 24px;
+            }
+
+            .logo-title {
+                font-size: 1.8rem;
+                letter-spacing: 2px;
+            }
+
+            #card-grid {
+                grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+                gap: 20px;
+            }
+        }
+
+        @media (max-width: 480px) {
+            .glass-panel {
+                border-radius: 16px;
+            }
+
+            .controls {
+                flex-direction: column;
+                align-items: stretch;
+                padding: 25px 15px;
+            }
+            
+            .controls > div {
+                flex-direction: column;
+                align-items: flex-start;
+                gap: 10px;
+                width: 100%;
+                margin-bottom: 10px;
+            }
+            
+            .controls select {
+                width: 100%;
+                padding: 12px;
+            }
+
+            button {
+                width: 100%;
+                padding: 15px 20px;
+                font-size: 1.05rem;
+                margin: 5px 0;
+            }
+
+            .stats-bar {
+                margin-top: 15px;
+                padding: 20px 15px;
+            }
+
+            .stats-bar span {
+                width: 100%;
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+                padding: 10px 0;
+                font-size: 0.95rem;
+            }
+
+            .stats-bar span:last-child {
+                border-bottom: none;
+            }
+            
+            .stats-bar strong {
+                font-size: 1.1rem;
+            }
+
+            .progress-text {
+                font-size: 0.85rem;
+                margin-bottom: 25px;
+                text-align: center;
+            }
+
+            .auth-card {
+                padding: 40px 20px !important;
+                width: 92%;
+                max-width: none;
+            }
+            
+            #drop-zone div:first-child {
+                font-size: 3rem !important;
+            }
+            
+            #drop-zone div:nth-child(2) {
+                font-size: 1.4rem !important;
+            }
+        }
+        @keyframes slideUp {
+            from { opacity: 0; transform: translateX(-50%) translateY(20px); }
+            to   { opacity: 1; transform: translateX(-50%) translateY(0); }
+        }
+        @keyframes slideDown {
+            from { opacity: 0; transform: translateY(-12px); }
+            to   { opacity: 1; transform: translateY(0); }
+        }
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+
+<body>
+    <!-- Clerk Auth Modal -->
+    <div id="clerk-auth-container"
+        style="position:fixed; top:0; left:0; width:100vw; height:100vh; background:rgba(5,8,16,0.92); backdrop-filter: blur(14px); z-index:10000; display:none; justify-content:center; align-items:center;">
+        <div class="glass-panel" style="position:relative; width:min(420px, 94vw); max-height:90vh; overflow-y:auto; box-shadow: 0 0 60px rgba(0,212,255,0.15); border-radius:20px;">
+            <!-- Close button -->
+            <button id="clerk-close-btn" style="position:absolute; top:14px; right:16px; background:transparent; border:none; color:#94a3b8; font-size:1.4rem; cursor:pointer; z-index:1; padding:4px 8px; line-height:1;">✕</button>
+
+            <!-- Tab switcher -->
+            <div style="display:flex; border-bottom:1px solid rgba(0,212,255,0.12); padding:0 24px;">
+                <button id="tab-signin" onclick="showAuthTab('signin')" style="flex:1; background:transparent; border:none; border-bottom:2px solid var(--electric-cyan); color:var(--electric-cyan); padding:18px 0; font-size:0.95rem; font-family:'Exo 2',sans-serif; font-weight:600; cursor:pointer;">Sign In</button>
+                <button id="tab-signup" onclick="showAuthTab('signup')" style="flex:1; background:transparent; border:none; border-bottom:2px solid transparent; color:#64748b; padding:18px 0; font-size:0.95rem; font-family:'Exo 2',sans-serif; font-weight:600; cursor:pointer;">Create Account</button>
+            </div>
+
+            <!-- Loading overlay (shown while Clerk JS is loading, never touches the mount divs) -->
+            <div id="clerk-loading-overlay" style="padding:50px 20px; text-align:center; color:#94a3b8; font-family:'IBM Plex Mono',monospace;">
+                <div style="width:36px;height:36px;border:3px solid rgba(0,212,255,0.25);border-top-color:#00d4ff;border-radius:50%;animation:spin 0.8s linear infinite;margin:0 auto 20px;"></div>
+                <div>Loading authentication…</div>
+            </div>
+
+            <!-- Clerk embedded sign-in (kept empty until Clerk mounts) -->
+            <div id="clerk-signin-mount" style="padding:8px 0 0; display:none;"></div>
+            <!-- Clerk embedded sign-up (kept empty until Clerk mounts) -->
+            <div id="clerk-signup-mount" style="display:none; padding:8px 0 0;"></div>
+        </div>
+    </div>
+
+    <div id="noise-overlay"></div>
+    <div id="stars-container"></div>
+
+    <div class="container">
+        <header class="glass-panel">
+            <div class="logo-container">
+                <svg width="45" height="45" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+                    <ellipse cx="50" cy="50" rx="42" ry="16" fill="none" stroke="#00d4ff" stroke-width="2.5"
+                        transform="rotate(30 50 50)" filter="drop-shadow(0 0 6px #00d4ff)" />
+                    <ellipse cx="50" cy="50" rx="42" ry="16" fill="none" stroke="#7c3aed" stroke-width="2.5"
+                        transform="rotate(-30 50 50)" filter="drop-shadow(0 0 6px #7c3aed)" />
+                    <circle cx="50" cy="50" r="12" fill="#e8f4fd" filter="drop-shadow(0 0 12px #00d4ff)" />
+                </svg>
+                <h1 class="logo-title">KofScan Pro</h1>
+            </div>
+            <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 6px;">
+                <div style="display: flex; gap: 12px; align-items: center;">
+                    <input type="password" id="api-key" class="api-input" placeholder="Anthropic API Key"
+                        value="">
+                    <div id="user-button"></div>
+                    <!-- Auth buttons: visible by default, hidden by Clerk once signed in -->
+                    <button id="header-login-btn" class="btn-primary" style="padding: 10px 20px; white-space:nowrap;">Sign In</button>
+                    <button id="header-signup-btn" class="btn-secondary" style="padding: 10px 20px; white-space:nowrap;">Sign Up</button>
+                </div>
+                <div id="auth-hint" style="font-size: 0.75rem; color: #64748b; margin-right: 4px;">Sign in to auto-save and resume progress</div>
+            </div>
+        </header>
+
+        <main>
+            <div class="controls glass-panel">
+                <div style="display: flex; align-items: center; gap: 12px;">
+                    <label style="color: #94a3b8; font-weight: 500;">Model:</label>
+                    <select id="model-select" class="select-input">
+                        <option value="claude-3-haiku-20240307" selected>Haiku 3 (Fastest)</option>
+                        <option value="claude-3-5-haiku-20241022">Haiku 3.5</option>
+                        <option value="claude-3-5-sonnet-20241022">Sonnet 3.5</option>
+                        <option value="claude-3-7-sonnet-20250219">Sonnet 3.7</option>
+                        <option value="claude-opus-4-5">Opus 4.5</option>
+                        <option value="claude-sonnet-4-5">Sonnet 4.5</option>
+                        <option value="claude-haiku-4-5">Haiku 4.5</option>
+                    </select>
+                </div>
+                <div style="display: flex; align-items: center; gap: 12px;">
+                    <label style="color: #94a3b8; font-weight: 500;">Concurrency:</label>
+                    <select id="concurrency" class="select-input">
+                        <option value="2">2 at a time</option>
+                        <option value="4">4 at a time</option>
+                        <option value="8">8 at a time</option>
+                        <option value="100">100 at a time</option>
+                        <option value="1000" selected>Max Parallel (Fastest)</option>
+                    </select>
+                </div>
+                <button class="btn-primary" id="process-btn">Process All Images</button>
+                <button class="btn-secondary" id="retry-btn"
+                    style="display: none; border-color: rgba(245, 158, 11, 0.4); color: #f59e0b;">Retry Errors</button>
+                <button class="btn-secondary" id="download-all-btn">Download All PDFs</button>
+                <div style="flex-grow: 1;"></div>
+                <button class="btn-secondary" id="clear-btn"
+                    style="border-color: rgba(239, 68, 68, 0.3); color: #ef4444;">Clear All</button>
+            </div>
+
+            <div class="stats-bar glass-panel">
+                <span>Total:<strong id="stat-total" style="color: var(--star-white);">0</strong></span>
+                <span>Pending:<strong id="stat-pending" style="color: #94a3b8;">0</strong></span>
+                <span>Processing:<strong id="stat-processing" style="color: #f59e0b;">0</strong></span>
+                <span>Done:<strong id="stat-done" style="color: var(--electric-cyan);">0</strong></span>
+                <span>Errors:<strong id="stat-error" style="color: #ef4444;">0</strong></span>
+            </div>
+
+            <div class="progress-container">
+                <div class="progress-bar" id="progress-bar"></div>
+            </div>
+            <div class="progress-text" id="progress-text">0 / 0 Processed</div>
+
+            <div id="drop-zone" class="glass-panel">
+                <div class="drop-icon">
+                    📄</div>
+                <div class="drop-title">
+                    Drag & Drop Patient Records</div>
+                <div style="font-size: 1rem; color: #64748b;">Supports 1000+ images (JPG, PNG, WEBP, HEIC)</div>
+                <div style="margin-top: 25px;">
+                    <button class="btn-secondary" style="pointer-events: none;">Browse Files</button>
+                </div>
+            </div>
+            <input type="file" id="file-input" multiple accept="image/*,.heic,.heif" style="display: none;">
+
+            <div id="card-grid"></div>
+        </main>
+    </div>
+
+    <script>
+        // Init Star Field
+        const starsContainer = document.getElementById('stars-container');
+        for (let i = 0; i < 200; i++) {
+            const star = document.createElement('div');
+            star.className = 'star';
+            star.style.left = `${Math.random() * 100}vw`;
+            star.style.top = `${Math.random() * 100}vh`;
+            const size = Math.random() * 2.5 + 0.5;
+            star.style.width = `${size}px`;
+            star.style.height = `${size}px`;
+            star.style.animationDuration = `${Math.random() * 4 + 2}s`;
+            star.style.animationDelay = `${Math.random() * 4}s`;
+            starsContainer.appendChild(star);
+        }
+
+        // App State
+        let filesData = [];
+        let isProcessing = false;
+        let stopProcessing = false;
+        let cachedNoisePattern = null;
+
+        // ── Clerk Auth (uses custom modal with embedded components) ──────
+        const clerkPubKey = 'pk_test_ZW5kbGVzcy15YWstOTcuY2xlcmsuYWNjb3VudHMuZGV2JA';
+
+        // Helper: show auth modal and switch between sign-in / sign-up tabs
+        window.showAuthModal = function(tab = 'signin') {
+            document.getElementById('clerk-auth-container').style.display = 'flex';
+            showAuthTab(tab);
+        };
+        window.hideAuthModal = function() {
+            document.getElementById('clerk-auth-container').style.display = 'none';
+        };
+        window.showAuthTab = function(tab) {
+            const siMount = document.getElementById('clerk-signin-mount');
+            const suMount = document.getElementById('clerk-signup-mount');
+            const siTab   = document.getElementById('tab-signin');
+            const suTab   = document.getElementById('tab-signup');
+            if (tab === 'signin') {
+                siMount.style.display = ''; suMount.style.display = 'none';
+                siTab.style.color = 'var(--electric-cyan)'; siTab.style.borderBottomColor = 'var(--electric-cyan)';
+                suTab.style.color = '#64748b'; suTab.style.borderBottomColor = 'transparent';
+            } else {
+                siMount.style.display = 'none'; suMount.style.display = '';
+                suTab.style.color = 'var(--electric-cyan)'; suTab.style.borderBottomColor = 'var(--electric-cyan)';
+                siTab.style.color = '#64748b'; siTab.style.borderBottomColor = 'transparent';
+            }
+        };
+
+        // Wire header buttons immediately — no waiting for Clerk
+        document.getElementById('header-login-btn').addEventListener('click',  () => showAuthModal('signin'));
+        document.getElementById('header-signup-btn').addEventListener('click', () => showAuthModal('signup'));
+
+        // Modal close handlers
+        document.getElementById('clerk-close-btn').addEventListener('click', hideAuthModal);
+        document.getElementById('clerk-auth-container').addEventListener('click', function(e) {
+            if (e.target === this) hideAuthModal();
+        });
+
+        const clerkScript = document.createElement('script');
+        clerkScript.setAttribute('data-clerk-publishable-key', clerkPubKey);
+        clerkScript.async = true;
+        clerkScript.src = 'https://cdn.jsdelivr.net/npm/@clerk/clerk-js@latest/dist/clerk.browser.js';
+
+        clerkScript.addEventListener('load', async function () {
+            try {
+                await window.Clerk.load({
+                    appearance: {
+                        variables: {
+                            colorPrimary:          '#00d4ff',
+                            colorBackground:       '#0a1628',
+                            colorText:             '#ffffff',
+                            colorInputBackground:  'rgba(255,255,255,0.07)',
+                            colorInputText:        '#e8f4fd',
+                            borderRadius:          '10px'
+                        },
+                        elements: {
+                            card: 'background:transparent; box-shadow:none; border:none;',
+                            rootBox: 'width:100%;'
+                        }
+                    }
+                });
+
+                const userButton     = document.getElementById('user-button');
+                const headerLoginBtn  = document.getElementById('header-login-btn');
+                const headerSignupBtn = document.getElementById('header-signup-btn');
+                const authHint        = document.getElementById('auth-hint');
+
+                if (window.Clerk.user) {
+                    // Already signed in
+                    headerLoginBtn.style.display  = 'none';
+                    headerSignupBtn.style.display = 'none';
+                    if (authHint) authHint.style.display = 'none';
+                    window.Clerk.mountUserButton(userButton);
+                    setTimeout(loadState, 50);
+                } else {
+                    // Mount embedded components — clear loading overlay first
+                    const overlay = document.getElementById('clerk-loading-overlay');
+                    const siMount = document.getElementById('clerk-signin-mount');
+                    const suMount = document.getElementById('clerk-signup-mount');
+
+                    window.Clerk.mountSignIn(siMount, {
+                        afterSignInUrl: window.location.href,
+                        routing: 'virtual'
+                    });
+                    window.Clerk.mountSignUp(suMount, {
+                        afterSignUpUrl: window.location.href,
+                        routing: 'virtual'
+                    });
+
+                    // Hide spinner, show the mounted forms
+                    if (overlay) overlay.style.display = 'none';
+                    siMount.style.display = ''; // sign-in visible by default
+                    // suMount stays hidden until user clicks Create Account tab
+
+                    // Listen for successful sign-in
+                    window.Clerk.addListener(({ user }) => {
+                        if (user) {
+                            hideAuthModal();
+                            headerLoginBtn.style.display  = 'none';
+                            headerSignupBtn.style.display = 'none';
+                            if (authHint) authHint.style.display = 'none';
+                            window.Clerk.mountUserButton(userButton);
+                            loadState();
+                        }
+                    });
+                }
+            } catch (err) {
+                console.error('Clerk failed to load:', err);
+                showNetworkToast('⚠ Auth unavailable — app works without sign-in', '#f59e0b');
+            }
+        });
+
+        clerkScript.addEventListener('error', function () {
+            console.warn('Clerk script failed to load — offline mode.');
+            showNetworkToast('⚠ Auth service unavailable — limited mode', '#f59e0b');
+        });
+
+        document.body.appendChild(clerkScript);
+
+        // Elements
+        const dropZone = document.getElementById('drop-zone');
+        const fileInput = document.getElementById('file-input');
+        const cardGrid = document.getElementById('card-grid');
+        const processBtn = document.getElementById('process-btn');
+        const downloadAllBtn = document.getElementById('download-all-btn');
+        const clearBtn = document.getElementById('clear-btn');
+        const apiKeyInput = document.getElementById('api-key');
+        const concurrencySelect = document.getElementById('concurrency');
+        const modelSelect = document.getElementById('model-select');
+
+        // Drag & Drop Events
+        dropZone.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            dropZone.classList.add('drag-over');
+        });
+        dropZone.addEventListener('dragleave', () => {
+            dropZone.classList.remove('drag-over');
+        });
+        dropZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropZone.classList.remove('drag-over');
+            if (e.dataTransfer.files.length > 0) {
+                addFiles(Array.from(e.dataTransfer.files));
+            }
+        });
+        dropZone.addEventListener('click', (e) => {
+            if (e.target !== fileInput) {
+                fileInput.click();
+            }
+        });
+        fileInput.addEventListener('change', (e) => {
+            if (e.target.files.length > 0) {
+                addFiles(Array.from(e.target.files));
+            }
+            fileInput.value = ''; // reset
+        });
+
+        // ─── HEIC Conversion Pool (max 4 concurrent) ────────────────────────────
+        const HEIC_CONCURRENCY = 4;
+        let _heicQueue = [];
+        let _activeHeic = 0;
+
+        function scheduleHEIC(item) {
+            // Mark with a non-blocking flag — status stays 'Pending' so the
+            // process loop can always check remaining work accurately.
+            item.heicPending = true;
+            item.extractedName = 'Converting HEIC…';
+            _heicQueue.push(item);
+            _drainHeic();
+        }
+
+        async function _drainHeic() {
+            while (_activeHeic < HEIC_CONCURRENCY && _heicQueue.length > 0) {
+                const item = _heicQueue.shift();
+                _activeHeic++;
+                _convertHEIC(item).finally(() => {
+                    _activeHeic--;
+                    _drainHeic();
+                });
+            }
+        }
+
+        async function _convertHEIC(item) {
+            try {
+                const convertedBlob = await heic2any({
+                    blob: item.file,
+                    toType: 'image/jpeg',
+                    quality: 0.6   // Lower quality = 3-4× faster conversion
+                });
+                item.file = new File(
+                    [convertedBlob],
+                    item.file.name.replace(/\.(heic|heif)$/i, '.jpg'),
+                    { type: 'image/jpeg' }
+                );
+                if (!item.url.startsWith('data:')) URL.revokeObjectURL(item.url);
+                item.url = URL.createObjectURL(item.file);
+                item.isHeic = false;
+                item.heicPending = false;
+                item.extractedName = '';
+                item.status = 'Pending';
+            } catch (e) {
+                console.error('HEIC error', e);
+                item.heicPending = false;
+                item.status = 'Error';
+                item.extractedName = 'HEIC Conversion Failed';
+            }
+            updateUI();
+        }
+
+        // Add Files
+        function addFiles(files) {
+            let addedCount = 0;
+            let skippedCount = 0;
+            const newItems = [];
+            files.forEach(file => {
+                const isImage = file.type.startsWith('image/') || /\.(jpg|jpeg|png|webp|heic|heif)$/i.test(file.name);
+                if (isImage) {
+                    const isHeic = /\.(heic|heif)$/i.test(file.name) || file.type === 'image/heic';
+                    const placeholder = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='200' height='140'><rect width='200' height='140' fill='%230a1628'/><text x='100' y='70' font-family='sans-serif' font-size='16' fill='%2300d4ff' text-anchor='middle' dominant-baseline='middle'>Converting HEIC...</text></svg>";
+
+                    const item = {
+                        id: 'id_' + Math.random().toString(36).substr(2, 9),
+                        file: file,
+                        url: isHeic ? placeholder : URL.createObjectURL(file),
+                        status: 'Pending',
+                        extractedName: '',
+                        pdfBlob: null,
+                        isHeic: isHeic,
+                        heicPending: false  // will be set true by scheduleHEIC if needed
+                    };
+                    filesData.push(item);
+                    newItems.push(item);
+                    addedCount++;
+                } else {
+                    skippedCount++;
+                }
+            });
+            if (skippedCount > 0) {
+                showNetworkToast(`⚠ ${skippedCount} file(s) skipped — only JPG, PNG, WEBP, HEIC allowed`, '#f59e0b');
+            }
+            if (addedCount > 0) {
+                updateUI();
+                newItems.forEach(item => {
+                    if (item.isHeic) scheduleHEIC(item);
+                });
+            }
+        }
+
+        // Clear All
+        clearBtn.addEventListener('click', () => {
+            if (isProcessing) {
+                stopProcessing = true;
+            }
+            filesData.forEach(item => URL.revokeObjectURL(item.url));
+            filesData = [];
+            updateUI();
+        });
+
+        // Remove Single Card
+        window.removeCard = function (id) {
+            const itemIndex = filesData.findIndex(f => f.id === id);
+            if (itemIndex > -1) {
+                URL.revokeObjectURL(filesData[itemIndex].url);
+                filesData.splice(itemIndex, 1);
+                updateUI();
+            }
+        };
+
+        // Download Single PDF — no auth required
+        window.downloadSingle = function (id) {
+            const item = filesData.find(f => f.id === id);
+            if (item && item.pdfBlob) {
+                const url = URL.createObjectURL(item.pdfBlob);
+                const a   = document.createElement('a');
+                a.href     = url;
+                a.download = `${item.extractedName || item.file?.name || 'document'}.pdf`;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
+            }
+        };
+
+        // Retry Errors
+        document.getElementById('retry-btn').addEventListener('click', () => {
+            if (isProcessing) return;
+            let errorsFound = false;
+            filesData.forEach(item => {
+                if (item.status === 'Error') {
+                    item.status = 'Pending';
+                    item.extractedName = '';
+                    item.pdfBlob = null;  // clear stale PDF so a fresh one is generated
+                    errorsFound = true;
+                }
+            });
+            if (errorsFound) {
+                updateUI();
+                processBtn.click();
+            }
+        });
+
+        // Download All — no auth required, sequential with delay to avoid popup blocking
+        downloadAllBtn.addEventListener('click', async () => {
+            const doneItems = filesData.filter(f => f.status === 'Done' && f.pdfBlob);
+            if (doneItems.length === 0) {
+                showNetworkToast('⚠ No completed PDFs to download yet', '#f59e0b');
+                return;
+            }
+
+            downloadAllBtn.disabled = true;
+            downloadAllBtn.classList.add('active-pulse');
+            downloadAllBtn.textContent = `Downloading 0 / ${doneItems.length}…`;
+
+            for (let i = 0; i < doneItems.length; i++) {
+                const item = doneItems[i];
+                const url  = URL.createObjectURL(item.pdfBlob);
+                const a    = document.createElement('a');
+                a.href     = url;
+                a.download = `${item.extractedName || item.file?.name || 'document'}.pdf`;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                setTimeout(() => URL.revokeObjectURL(url), 2000);
+
+                downloadAllBtn.textContent = `Downloading ${i + 1} / ${doneItems.length}…`;
+                // Small delay so browser doesn't block multiple rapid downloads
+                await new Promise(r => setTimeout(r, 300));
+            }
+
+            downloadAllBtn.disabled = false;
+            downloadAllBtn.classList.remove('active-pulse');
+            downloadAllBtn.textContent = 'Download All PDFs';
+            showNetworkToast(`✅ Downloaded ${doneItems.length} PDF${doneItems.length !== 1 ? 's' : ''}`, '#00d4ff');
+        });
+
+        // ─── Session Persistence (per-user, with offline resume) ──────────────────
+
+        function getSessionKey() {
+            const uid = window.Clerk?.user?.id;
+            return uid ? `kofscan_session_${uid}` : null;
+        }
+
+        function _serializeSession() {
+            return filesData.map(item => ({
+                id: item.id,
+                file: item.file,
+                // Normalize in-flight items to Pending so they resume cleanly
+                status: item.status === 'Processing' ? 'Pending' : item.status,
+                extractedName: item.status === 'Processing' ? '' : item.extractedName,
+                pdfBlob: item.status === 'Processing' ? null : item.pdfBlob,
+                isHeic: item.isHeic || false,
+                heicPending: false
+            }));
+        }
+
+        let saveTimeout;
+        async function saveState() {
+            const key = getSessionKey();
+            if (!key) return; // Only persist for signed-in users
+            clearTimeout(saveTimeout);
+            saveTimeout = setTimeout(async () => {
+                try {
+                    await localforage.setItem(key, {
+                        items: _serializeSession(),
+                        savedAt: Date.now()
+                    });
+                } catch (e) {
+                    console.error('Failed to save state', e);
+                }
+            }, 500);
+        }
+
+        async function saveStateNow() {
+            const key = getSessionKey();
+            if (!key) return;
+            try {
+                await localforage.setItem(key, {
+                    items: _serializeSession(),
+                    savedAt: Date.now()
+                });
+            } catch (e) {
+                console.error('Failed to save state immediately', e);
+            }
+        }
+
+        async function loadState() {
+            const key = getSessionKey();
+            if (!key) return; // Only restore for signed-in users
+            try {
+                const saved = await localforage.getItem(key);
+                if (!saved || !Array.isArray(saved.items) || saved.items.length === 0) return;
+
+                filesData = saved.items.map(item => ({
+                    id: item.id,
+                    file: item.file,
+                    url: item.file ? URL.createObjectURL(item.file) : '',
+                    status: item.status,
+                    extractedName: item.extractedName,
+                    pdfBlob: item.pdfBlob,
+                    isHeic: item.isHeic || false,
+                    heicPending: false
+                }));
+
+                updateUI(true);
+
+                const pending = filesData.filter(f => f.status === 'Pending').length;
+                const errors  = filesData.filter(f => f.status === 'Error').length;
+                const done    = filesData.filter(f => f.status === 'Done').length;
+
+                if (filesData.length > 0) {
+                    showResumeBanner(pending + errors, done, filesData.length, saved.savedAt);
+                }
+            } catch (e) {
+                console.error('Failed to load state', e);
+            }
+        }
+
+        function showResumeBanner(pendingCount, doneCount, total, savedAt) {
+            const old = document.getElementById('resume-banner');
+            if (old) old.remove();
+
+            const timeAgo = formatTimeAgo(savedAt);
+            const banner = document.createElement('div');
+            banner.id = 'resume-banner';
+            banner.style.cssText = [
+                'position:fixed', 'bottom:24px', 'left:50%', 'transform:translateX(-50%)',
+                'background:rgba(10,22,40,0.97)', 'border:1px solid rgba(0,212,255,0.3)',
+                'backdrop-filter:blur(16px)', 'border-radius:16px', 'padding:18px 24px',
+                'z-index:9000', 'display:flex', 'align-items:center', 'gap:18px',
+                'box-shadow:0 0 40px rgba(0,212,255,0.15)', 'max-width:90vw',
+                'animation:slideUp 0.4s ease', 'font-family:"IBM Plex Mono",monospace'
+            ].join(';');
+
+            banner.innerHTML = `
+                <div style="font-size:1.8rem;">📋</div>
+                <div>
+                    <div style="color:#e8f4fd; font-family:'Exo 2',sans-serif; font-weight:600; font-size:1rem; margin-bottom:4px;">
+                        Session Restored &middot; ${timeAgo}
+                    </div>
+                    <div style="color:#94a3b8; font-size:0.82rem;">
+                        ${total} file${total !== 1 ? 's' : ''} &nbsp;·&nbsp;
+                        <span style="color:#00d4ff">${doneCount} done</span> &nbsp;·&nbsp;
+                        <span style="color:#f59e0b">${pendingCount} pending</span>
+                    </div>
+                </div>
+                ${pendingCount > 0
+                    ? `<button onclick="document.getElementById('process-btn').click();document.getElementById('resume-banner').remove();"
+                          class="btn-primary" style="white-space:nowrap;padding:10px 18px;font-size:0.88rem;">▶ Resume</button>`
+                    : ''}
+                <button onclick="document.getElementById('resume-banner').remove();"
+                    style="background:transparent;border:none;color:#64748b;font-size:1.2rem;cursor:pointer;padding:4px 6px;">✕</button>
+            `;
+            document.body.appendChild(banner);
+            if (pendingCount === 0) setTimeout(() => banner?.remove(), 8000);
+        }
+
+        function formatTimeAgo(ts) {
+            if (!ts) return 'previously';
+            const d = Date.now() - ts;
+            if (d < 60000)        return 'just now';
+            if (d < 3600000)      return `${Math.floor(d/60000)}m ago`;
+            if (d < 86400000)     return `${Math.floor(d/3600000)}h ago`;
+            return `${Math.floor(d/86400000)}d ago`;
+        }
+
+        function showNetworkToast(message, color) {
+            const old = document.getElementById('network-toast');
+            if (old) old.remove();
+            const toast = document.createElement('div');
+            toast.id = 'network-toast';
+            toast.style.cssText = [
+                'position:fixed', 'top:20px', 'right:20px', 'z-index:99999',
+                `background:rgba(10,22,40,0.97)`,
+                `border:1px solid ${color}50`,
+                'backdrop-filter:blur(12px)', 'border-radius:12px',
+                'padding:13px 20px',
+                `color:${color}`,
+                'font-family:"IBM Plex Mono",monospace', 'font-size:0.88rem',
+                `box-shadow:0 0 20px ${color}30`,
+                'animation:slideDown 0.3s ease'
+            ].join(';');
+            toast.textContent = message;
+            document.body.appendChild(toast);
+            setTimeout(() => toast?.remove(), 4500);
+        }
+
+        // ─── Offline / Online detection ──────────────────────────────────────────────
+        window.addEventListener('offline', () => {
+            showNetworkToast('🔴 You\'re offline — progress saved', '#ef4444');
+            clearTimeout(saveTimeout);
+            saveStateNow();
+        });
+
+        window.addEventListener('online', () => {
+            showNetworkToast('🟢 Back online — ready to continue', '#00d4ff');
+            const pending = filesData.filter(f => f.status === 'Pending' && !f.heicPending).length;
+            if (pending > 0 && !isProcessing) {
+                showResumeBanner(
+                    pending,
+                    filesData.filter(f => f.status === 'Done').length,
+                    filesData.length,
+                    Date.now()
+                );
+            }
+        });
+
+        // Save immediately when user switches tab or closes browser
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'hidden') saveStateNow();
+        });
+
+        // Update UI logic
+        function updateUI(skipSave = false) {
+            if (!skipSave) saveState();
+            // Update Stats
+            const total = filesData.length;
+            const pending = filesData.filter(f => f.status === 'Pending').length;
+            const processing = filesData.filter(f => f.status === 'Processing').length;
+            const done = filesData.filter(f => f.status === 'Done').length;
+            const errors = filesData.filter(f => f.status === 'Error').length;
+
+            document.getElementById('stat-total').textContent = total;
+            document.getElementById('stat-pending').textContent = pending;
+            document.getElementById('stat-processing').textContent = processing;
+            document.getElementById('stat-done').textContent = done;
+            document.getElementById('stat-error').textContent = errors;
+
+            const retryBtn = document.getElementById('retry-btn');
+            if (retryBtn) {
+                retryBtn.style.display = (errors > 0 && !isProcessing) ? 'inline-block' : 'none';
+            }
+
+            const totalProcessed = done + errors;
+            const progressPercent = total === 0 ? 0 : (totalProcessed / total) * 100;
+            document.getElementById('progress-bar').style.width = `${progressPercent}%`;
+            document.getElementById('progress-text').textContent = `${totalProcessed} / ${total} Processed`;
+
+            // Efficient Grid Render
+            const currentIds = new Set(filesData.map(f => f.id));
+
+            // Remove DOM nodes that are no longer in filesData
+            Array.from(cardGrid.children).forEach(child => {
+                const id = child.id.replace('card-', '');
+                if (!currentIds.has(id)) {
+                    child.remove();
+                }
+            });
+
+            // Update or Create nodes
+            filesData.forEach(item => {
+                let card = document.getElementById(`card-${item.id}`);
+
+                if (!card) {
+                    card = document.createElement('div');
+                    card.className = 'card glass-panel';
+                    card.id = `card-${item.id}`;
+
+                    // Add random drift animation
+                    const duration = Math.random() * 4 + 4; // 4 to 8s
+                    const delay = Math.random() * -5;
+                    card.style.animation = `drift ${duration}s infinite ease-in-out alternate ${delay}s`;
+
+                    card.innerHTML = `
+                        <div style="display: flex; justify-content: space-between; align-items: center;">
+                            <div style="display: flex; align-items: center; gap: 8px;">
+                                <span class="status-dot"></span>
+                                <span class="status-text" style="font-size: 0.8rem; color: #94a3b8;"></span>
+                            </div>
+                            <button class="remove-btn" onclick="removeCard('${item.id}')">✕</button>
+                        </div>
+                        <img src="${item.url}" class="card-img">
+                        <div class="card-filename" title="${item.file.name}">${item.file.name}</div>
+                        <div class="card-extracted-name"></div>
+                        <div style="display: flex; gap: 10px; margin-top: auto;">
+                            <button class="card-action-btn dl-btn" onclick="downloadSingle('${item.id}')">Download PDF</button>
+                        </div>
+                    `;
+                    cardGrid.appendChild(card);
+                }
+
+                // Update dynamic state
+                const img = card.querySelector('.card-img');
+                if (img.src !== item.url) img.src = item.url;
+
+                const dot = card.querySelector('.status-dot');
+                dot.className = `status-dot status-${item.status.toLowerCase()}`;
+
+                const statusText = card.querySelector('.status-text');
+                statusText.textContent = item.status;
+
+                const removeBtn = card.querySelector('.remove-btn');
+                removeBtn.disabled = item.status === 'Processing';
+
+                const nameEl = card.querySelector('.card-extracted-name');
+                nameEl.textContent = item.extractedName || '---';
+                if (item.status === 'Error') {
+                    nameEl.style.color = '#ef4444';
+                    nameEl.style.fontSize = '0.85rem';
+                } else {
+                    nameEl.style.color = 'var(--star-white)';
+                    nameEl.style.fontSize = '1.05rem';
+                }
+
+                const dlBtn = card.querySelector('.dl-btn');
+                dlBtn.disabled = item.status !== 'Done';
+            });
+        }
+
+        // ─── Process Logic (Persistent Worker Pool) ─────────────────────────────
+        processBtn.addEventListener('click', async () => {
+            if (isProcessing) return;
+            const apiKey = apiKeyInput.value.trim();
+            if (!apiKey) {
+                showNetworkToast('⚠ Please enter your Anthropic API Key first', '#f59e0b');
+                apiKeyInput.focus();
+                return;
+            }
+
+            isProcessing = true;
+            stopProcessing = false;
+            processBtn.classList.add('active-pulse');
+            processBtn.textContent = 'Processing...';
+
+            const concurrency = parseInt(concurrencySelect.value) || 8;
+
+            // ── Worker: grabs the next ready item and processes it ──
+            async function worker() {
+                while (!stopProcessing) {
+                    // Find a file that is Pending AND not still converting from HEIC
+                    const item = filesData.find(f => f.status === 'Pending' && !f.heicPending);
+                    if (item) {
+                        await processItem(item, apiKey);
+                        continue;
+                    }
+                    // No ready item — check if there's still work coming (HEIC converting)
+                    const moreWork = filesData.some(f => f.heicPending);
+                    if (!moreWork) break;        // Nothing left — exit worker
+                    await new Promise(r => setTimeout(r, 150)); // Wait for HEIC batch
+                }
+            }
+
+            // Launch N workers in parallel — they race for items
+            const workers = Array.from({ length: concurrency }, () => worker());
+            await Promise.all(workers);
+
+            isProcessing = false;
+            processBtn.classList.remove('active-pulse');
+            processBtn.textContent = 'Process All Images';
+            updateUI();
+        });
+
+        async function getAPIBase64(item) {
+            return new Promise((resolve, reject) => {
+                const img = new Image();
+                const timeout = setTimeout(() => reject(new Error('Image load timeout')), 10000);
+                img.onload = () => {
+                    clearTimeout(timeout);
+                    let width = img.width;
+                    let height = img.height;
+                    const MAX_DIM = 1200;
+                    if (width > MAX_DIM || height > MAX_DIM) {
+                        if (width > height) {
+                            height = Math.round((height * MAX_DIM) / width);
+                            width = MAX_DIM;
+                        } else {
+                            width = Math.round((width * MAX_DIM) / height);
+                            height = MAX_DIM;
+                        }
+                    }
+
+                    const canvas = document.createElement('canvas');
+                    canvas.width = width;
+                    canvas.height = height;
+                    const ctx = canvas.getContext('2d', { alpha: false });
+                    // Fill white first so transparent PNGs don't render as black
+                    ctx.fillStyle = '#ffffff';
+                    ctx.fillRect(0, 0, width, height);
+                    ctx.drawImage(img, 0, 0, width, height);
+                    
+                    resolve({
+                        apiBase64: canvas.toDataURL('image/jpeg', 0.7).split(',')[1],
+                        img: img,
+                        width,
+                        height
+                    });
+                };
+                img.onerror = () => {
+                    clearTimeout(timeout);
+                    reject(new Error('Failed to load image'));
+                };
+                img.src = item.url;
+            });
+        }
+
+        async function createScannedPDF(imgInfo) {
+            const { img, width, height } = imgInfo;
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d', { alpha: false });
+
+            // Fast paper background
+            ctx.fillStyle = '#f8f6f0';
+            ctx.fillRect(0, 0, width, height);
+
+            // Fast filter
+            ctx.filter = 'contrast(1.1) brightness(1.05)';
+            ctx.drawImage(img, 0, 0, width, height);
+            ctx.filter = 'none';
+
+            // Noise pattern
+            if (!cachedNoisePattern) {
+                const noiseCanvas = document.createElement('canvas');
+                noiseCanvas.width = 128;
+                noiseCanvas.height = 128;
+                const nCtx = noiseCanvas.getContext('2d');
+                const nData = nCtx.createImageData(128, 128);
+                for (let i = 0; i < nData.data.length; i += 4) {
+                    nData.data[i] = nData.data[i+1] = nData.data[i+2] = Math.random() * 255;
+                    nData.data[i + 3] = 8;
+                }
+                nCtx.putImageData(nData, 0, 0);
+                cachedNoisePattern = noiseCanvas;
+            }
+            ctx.fillStyle = ctx.createPattern(cachedNoisePattern, 'repeat');
+            ctx.fillRect(0, 0, width, height);
+
+            const { jsPDF } = window.jspdf;
+            const pdf = new jsPDF({
+                orientation: width > height ? 'l' : 'p',
+                unit: 'px',
+                format: [width, height],
+                compress: true
+            });
+            pdf.addImage(canvas, 'JPEG', 0, 0, width, height, undefined, 'FAST');
+            return pdf.output('blob');
+        }
+
+        async function processItem(item, apiKey, retryCount = 0) {
+            try {
+                // Guard: item may have been removed while waiting in the queue
+                if (!filesData.includes(item)) return;
+
+                item.status = 'Processing';
+                updateUI();
+
+                // 1. Get API data as fast as possible
+                const imgInfo = await getAPIBase64(item);
+                
+                // 2. Start PDF generation and AI call in parallel
+                const pdfPromise = createScannedPDF(imgInfo);
+
+                const mediaType = item.file.type || 'image/jpeg';
+                const selectedModel = modelSelect.value || 'claude-3-haiku-20240307';
+                const apiPromise = fetch('https://api.anthropic.com/v1/messages', {
+                    method: 'POST',
+                    headers: {
+                        'x-api-key': apiKey,
+                        'anthropic-version': '2023-06-01',
+                        'content-type': 'application/json',
+                        'anthropic-dangerous-direct-browser-access': 'true'
+                    },
+                    body: JSON.stringify({
+                        model: selectedModel,
+                        max_tokens: 200,
+                        messages: [
+                            {
+                                role: 'user',
+                                content: [
+                                    {
+                                        type: 'image',
+                                        source: {
+                                            type: 'base64',
+                                            media_type: mediaType,
+                                            data: imgInfo.apiBase64
+                                        }
+                                    },
+                                    {
+                                        type: 'text',
+                                        text: "You are a document scanning assistant. Look at this document image carefully. Extract the patient's/person's name. Look for labels like Surname, Family Name, Last Name, Other Names, First Name, Given Names, Full Name, Name. Respond ONLY with a JSON object: {\"surname\": \"SURNAME_HERE\", \"otherNames\": \"OTHER_NAMES_HERE\"}. If only one name found, put it in surname and use Unknown for otherNames. If no name found, use {\"surname\": \"Unknown\", \"otherNames\": \"Patient\"}."
+                                    }
+                                ]
+                            }
+                        ]
+                    })
+                });
+
+                const [pdfBlob, response] = await Promise.all([pdfPromise, apiPromise]);
+                item.pdfBlob = pdfBlob;
+
+                if (!response.ok) {
+                    const errData = await response.json().catch(() => ({}));
+                    let errMsg = errData.error?.message || response.statusText || 'API Error';
+
+                    // Make model-not-found errors actionable
+                    if (response.status === 404 || errMsg.startsWith('model:')) {
+                        errMsg = `Model "${selectedModel}" not found. Please select a different model from the dropdown.`;
+                    }
+                    if (response.status === 401) {
+                        errMsg = 'Invalid API Key. Check the key in the header.';
+                    }
+                    if (response.status === 403) {
+                        errMsg = 'API Key does not have access to this model.';
+                    }
+                    
+                    // Handle retriable errors (429 Rate Limit, 5xx Server Errors)
+                    if ((response.status === 429 || response.status >= 500) && retryCount < 3) {
+                        const delay = Math.pow(2, retryCount) * 1000 + Math.random() * 1000;
+                        item.extractedName = `Retrying in ${Math.round(delay/1000)}s...`;
+                        updateUI();
+                        await new Promise(r => setTimeout(r, delay));
+                        return processItem(item, apiKey, retryCount + 1);
+                    }
+                    throw new Error(errMsg);
+                }
+
+                const data = await response.json();
+                const textContent = data.content?.[0]?.text || "";
+
+                let surname = "Unknown";
+                let otherNames = "Patient";
+
+                const match = textContent.match(/\{[\s\S]*\}/);
+                if (match) {
+                    try {
+                        const parsed = JSON.parse(match[0]);
+                        if (parsed.surname) surname = parsed.surname;
+                        if (parsed.otherNames) otherNames = parsed.otherNames;
+                    } catch (e) {
+                        console.warn("JSON Parse failed for extracted text", textContent);
+                    }
+                }
+
+                // Sanitize filename
+                surname = surname.replace(/[^a-z0-9]/gi, '_');
+                otherNames = otherNames.replace(/[^a-z0-9]/gi, '_');
+                item.extractedName = `${surname}_${otherNames}`;
+
+                item.status = 'Done';
+            } catch (err) {
+                console.error('Error processing item', item.id, err);
+                item.status = 'Error';
+                item.extractedName = err.message || 'Processing failed';
+            }
+            updateUI();
+        }
+    </script>
+</body>
+
+</html>
