@@ -285,6 +285,89 @@
             text-shadow: 0 0 8px rgba(0, 212, 255, 0.5);
         }
 
+        /* Search Box */
+        .search-container {
+            position: relative;
+            margin-bottom: 25px;
+            display: none;
+        }
+
+        .search-container.visible {
+            display: block;
+        }
+
+        .search-icon {
+            position: absolute;
+            left: 18px;
+            top: 50%;
+            transform: translateY(-50%);
+            font-size: 1.1rem;
+            color: rgba(0, 212, 255, 0.5);
+            pointer-events: none;
+            transition: color 0.3s ease;
+        }
+
+        .search-input {
+            width: 100%;
+            box-sizing: border-box;
+            padding: 14px 140px 14px 48px;
+            background: rgba(10, 22, 40, 0.6);
+            border: 1px solid rgba(0, 212, 255, 0.2);
+            border-radius: 14px;
+            color: var(--star-white);
+            font-family: 'IBM Plex Mono', monospace;
+            font-size: 1rem;
+            outline: none;
+            transition: all 0.3s ease;
+            backdrop-filter: blur(10px);
+        }
+
+        .search-input:focus {
+            border-color: var(--electric-cyan);
+            box-shadow: 0 0 20px rgba(0, 212, 255, 0.15), inset 0 0 15px rgba(0, 0, 0, 0.4);
+        }
+
+        .search-input:focus ~ .search-icon {
+            color: var(--electric-cyan);
+        }
+
+        .search-input::placeholder {
+            color: rgba(0, 212, 255, 0.3);
+        }
+
+        .search-count {
+            position: absolute;
+            right: 16px;
+            top: 50%;
+            transform: translateY(-50%);
+            font-size: 0.82rem;
+            color: #64748b;
+            font-family: 'IBM Plex Mono', monospace;
+            pointer-events: none;
+            transition: color 0.3s ease;
+        }
+
+        .search-clear {
+            position: absolute;
+            right: 130px;
+            top: 50%;
+            transform: translateY(-50%);
+            background: none;
+            border: none;
+            color: #64748b;
+            font-size: 1.1rem;
+            cursor: pointer;
+            padding: 4px 8px;
+            border-radius: 50%;
+            line-height: 1;
+            display: none;
+            transition: color 0.2s ease;
+        }
+
+        .search-clear:hover {
+            color: var(--star-white);
+        }
+
         /* Drop Zone */
         #drop-zone {
             width: 100%;
@@ -741,6 +824,13 @@
             </div>
             <input type="file" id="file-input" multiple accept="image/*,.heic,.heif" style="display: none;">
 
+            <div class="search-container" id="search-container">
+                <span class="search-icon">🔍</span>
+                <input type="text" class="search-input" id="search-input" placeholder="Search patient names…" autocomplete="off">
+                <button class="search-clear" id="search-clear">✕</button>
+                <span class="search-count" id="search-count"></span>
+            </div>
+
             <div id="card-grid"></div>
         </main>
     </div>
@@ -972,7 +1062,7 @@
                 item.status = 'Error';
                 item.extractedName = 'HEIC Conversion Failed';
             }
-            updateUI();
+            updateUI(false, item);
         }
 
         // Add Files
@@ -1008,6 +1098,8 @@
             }
             if (addedCount > 0) {
                 updateUI();
+                // Show search box once files are added
+                document.getElementById('search-container').classList.add('visible');
                 newItems.forEach(item => {
                     if (item.isHeic) scheduleHEIC(item);
                 });
@@ -1022,6 +1114,10 @@
             filesData.forEach(item => URL.revokeObjectURL(item.url));
             filesData = [];
             updateUI();
+            // Hide search box when no files
+            document.getElementById('search-input').value = '';
+            document.getElementById('search-container').classList.remove('visible');
+            applySearchFilter();
         });
 
         // Remove Single Card
@@ -1046,6 +1142,16 @@
                 a.click();
                 document.body.removeChild(a);
                 setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+                // Remove the downloaded card from the grid
+                URL.revokeObjectURL(item.url);
+                filesData.splice(filesData.indexOf(item), 1);
+                updateUI();
+                applySearchFilter();
+                if (filesData.length === 0) {
+                    document.getElementById('search-input').value = '';
+                    document.getElementById('search-container').classList.remove('visible');
+                }
             }
         };
 
@@ -1095,10 +1201,30 @@
                 await new Promise(r => setTimeout(r, 300));
             }
 
+            // Remove all downloaded items from the grid
+            doneItems.forEach(item => {
+                URL.revokeObjectURL(item.url);
+                const idx = filesData.indexOf(item);
+                if (idx > -1) filesData.splice(idx, 1);
+            });
+
             downloadAllBtn.disabled = false;
             downloadAllBtn.classList.remove('active-pulse');
             downloadAllBtn.textContent = 'Download All PDFs';
-            showNetworkToast(`✅ Downloaded ${doneItems.length} PDF${doneItems.length !== 1 ? 's' : ''}`, '#00d4ff');
+
+            const remaining = filesData.length;
+            showNetworkToast(
+                `✅ Downloaded ${doneItems.length} PDF${doneItems.length !== 1 ? 's' : ''}` +
+                (remaining > 0 ? ` — ${remaining} remaining` : ''),
+                '#00d4ff'
+            );
+
+            updateUI();
+            applySearchFilter();
+            if (filesData.length === 0) {
+                document.getElementById('search-input').value = '';
+                document.getElementById('search-container').classList.remove('visible');
+            }
         });
 
         // ─── Session Persistence (per-user, with offline resume) ──────────────────
@@ -1278,7 +1404,7 @@
         });
 
         // Update UI logic
-        function updateUI(skipSave = false) {
+        function updateUI(skipSave = false, itemToUpdate = null) {
             if (!skipSave) saveState();
             // Update Stats
             const total = filesData.length;
@@ -1303,6 +1429,11 @@
             document.getElementById('progress-bar').style.width = `${progressPercent}%`;
             document.getElementById('progress-text').textContent = `${totalProcessed} / ${total} Processed`;
 
+            if (itemToUpdate) {
+                updateCardDOM(itemToUpdate);
+                return;
+            }
+
             // Efficient Grid Render
             const currentIds = new Set(filesData.map(f => f.id));
 
@@ -1316,62 +1447,68 @@
 
             // Update or Create nodes
             filesData.forEach(item => {
-                let card = document.getElementById(`card-${item.id}`);
+                updateCardDOM(item);
+            });
+        }
 
-                if (!card) {
-                    card = document.createElement('div');
-                    card.className = 'card glass-panel';
-                    card.id = `card-${item.id}`;
+        function updateCardDOM(item) {
+            let card = document.getElementById(`card-${item.id}`);
 
-                    // Add random drift animation
+            if (!card) {
+                card = document.createElement('div');
+                card.className = 'card glass-panel';
+                card.id = `card-${item.id}`;
+
+                // Only apply animation if there are fewer than 50 files to save CPU/GPU on large uploads
+                if (filesData.length < 50) {
                     const duration = Math.random() * 4 + 4; // 4 to 8s
                     const delay = Math.random() * -5;
                     card.style.animation = `drift ${duration}s infinite ease-in-out alternate ${delay}s`;
-
-                    card.innerHTML = `
-                        <div style="display: flex; justify-content: space-between; align-items: center;">
-                            <div style="display: flex; align-items: center; gap: 8px;">
-                                <span class="status-dot"></span>
-                                <span class="status-text" style="font-size: 0.8rem; color: #94a3b8;"></span>
-                            </div>
-                            <button class="remove-btn" onclick="removeCard('${item.id}')">✕</button>
-                        </div>
-                        <img src="${item.url}" class="card-img">
-                        <div class="card-filename" title="${item.file.name}">${item.file.name}</div>
-                        <div class="card-extracted-name"></div>
-                        <div style="display: flex; gap: 10px; margin-top: auto;">
-                            <button class="card-action-btn dl-btn" onclick="downloadSingle('${item.id}')">Download PDF</button>
-                        </div>
-                    `;
-                    cardGrid.appendChild(card);
                 }
 
-                // Update dynamic state
-                const img = card.querySelector('.card-img');
-                if (img.src !== item.url) img.src = item.url;
+                card.innerHTML = `
+                    <div style="display: flex; justify-content: space-between; align-items: center;">
+                        <div style="display: flex; align-items: center; gap: 8px;">
+                            <span class="status-dot"></span>
+                            <span class="status-text" style="font-size: 0.8rem; color: #94a3b8;"></span>
+                        </div>
+                        <button class="remove-btn" onclick="removeCard('${item.id}')">✕</button>
+                    </div>
+                    <img src="${item.url}" class="card-img" loading="lazy">
+                    <div class="card-filename" title="${item.file.name}">${item.file.name}</div>
+                    <div class="card-extracted-name"></div>
+                    <div style="display: flex; gap: 10px; margin-top: auto;">
+                        <button class="card-action-btn dl-btn" onclick="downloadSingle('${item.id}')">Download PDF</button>
+                    </div>
+                `;
+                cardGrid.appendChild(card);
+            }
 
-                const dot = card.querySelector('.status-dot');
-                dot.className = `status-dot status-${item.status.toLowerCase()}`;
+            // Update dynamic state
+            const img = card.querySelector('.card-img');
+            if (img.src !== item.url) img.src = item.url;
 
-                const statusText = card.querySelector('.status-text');
-                statusText.textContent = item.status;
+            const dot = card.querySelector('.status-dot');
+            dot.className = `status-dot status-${item.status.toLowerCase()}`;
 
-                const removeBtn = card.querySelector('.remove-btn');
-                removeBtn.disabled = item.status === 'Processing';
+            const statusText = card.querySelector('.status-text');
+            statusText.textContent = item.status;
 
-                const nameEl = card.querySelector('.card-extracted-name');
-                nameEl.textContent = item.extractedName || '---';
-                if (item.status === 'Error') {
-                    nameEl.style.color = '#ef4444';
-                    nameEl.style.fontSize = '0.85rem';
-                } else {
-                    nameEl.style.color = 'var(--star-white)';
-                    nameEl.style.fontSize = '1.05rem';
-                }
+            const removeBtn = card.querySelector('.remove-btn');
+            removeBtn.disabled = item.status === 'Processing';
 
-                const dlBtn = card.querySelector('.dl-btn');
-                dlBtn.disabled = item.status !== 'Done';
-            });
+            const nameEl = card.querySelector('.card-extracted-name');
+            nameEl.textContent = item.extractedName || '---';
+            if (item.status === 'Error') {
+                nameEl.style.color = '#ef4444';
+                nameEl.style.fontSize = '0.85rem';
+            } else {
+                nameEl.style.color = 'var(--star-white)';
+                nameEl.style.fontSize = '1.05rem';
+            }
+
+            const dlBtn = card.querySelector('.dl-btn');
+            dlBtn.disabled = item.status !== 'Done';
         }
 
         // ─── Process Logic (Persistent Worker Pool) ─────────────────────────────
@@ -1425,7 +1562,7 @@
                     clearTimeout(timeout);
                     let width = img.width;
                     let height = img.height;
-                    const MAX_DIM = 1200;
+                    const MAX_DIM = 2000; // Increased to 2000 for better text resolution
                     if (width > MAX_DIM || height > MAX_DIM) {
                         if (width > height) {
                             height = Math.round((height * MAX_DIM) / width);
@@ -1446,7 +1583,7 @@
                     ctx.drawImage(img, 0, 0, width, height);
                     
                     resolve({
-                        apiBase64: canvas.toDataURL('image/jpeg', 0.7).split(',')[1],
+                        apiBase64: canvas.toDataURL('image/jpeg', 0.95).split(',')[1], // Increased quality from 0.7 to 0.95
                         img: img,
                         width,
                         height
@@ -1510,7 +1647,7 @@
                 if (!filesData.includes(item)) return;
 
                 item.status = 'Processing';
-                updateUI();
+                updateUI(false, item);
 
                 // 1. Get API data as fast as possible
                 const imgInfo = await getAPIBase64(item);
@@ -1545,7 +1682,7 @@
                                     },
                                     {
                                         type: 'text',
-                                        text: "You are a document scanning assistant. Look at this document image carefully. Extract the patient's/person's name. Look for labels like Surname, Family Name, Last Name, Other Names, First Name, Given Names, Full Name, Name. Respond ONLY with a JSON object: {\"surname\": \"SURNAME_HERE\", \"otherNames\": \"OTHER_NAMES_HERE\"}. If only one name found, put it in surname and use Unknown for otherNames. If no name found, use {\"surname\": \"Unknown\", \"otherNames\": \"Patient\"}."
+                                        text: "You are a document scanning assistant. Look at this document image carefully. Extract the patient's/person's name. Look for labels like Surname, Family Name, Last Name, Other Names, First Name, Given Names, Full Name, Name. Respond ONLY with a JSON object: {\"surname\": \"SURNAME_HERE\", \"otherNames\": \"OTHER_NAMES_HERE\"}. Be very accurate. If only one name found, put it in surname and use Unknown for otherNames. If no name found, use {\"surname\": \"Unknown\", \"otherNames\": \"Patient\"}."
                                     }
                                 ]
                             }
@@ -1575,7 +1712,7 @@
                     if ((response.status === 429 || response.status >= 500) && retryCount < 3) {
                         const delay = Math.pow(2, retryCount) * 1000 + Math.random() * 1000;
                         item.extractedName = `Retrying in ${Math.round(delay/1000)}s...`;
-                        updateUI();
+                        updateUI(false, item);
                         await new Promise(r => setTimeout(r, delay));
                         return processItem(item, apiKey, retryCount + 1);
                     }
@@ -1592,16 +1729,20 @@
                 if (match) {
                     try {
                         const parsed = JSON.parse(match[0]);
-                        if (parsed.surname) surname = parsed.surname;
-                        if (parsed.otherNames) otherNames = parsed.otherNames;
+                        // Use case-insensitive search for keys in case AI deviates from exact casing
+                        const keys = Object.keys(parsed);
+                        const sKey = keys.find(k => k.toLowerCase() === 'surname');
+                        const oKey = keys.find(k => k.toLowerCase() === 'othernames' || k.toLowerCase() === 'other_names');
+                        if (sKey && parsed[sKey]) surname = String(parsed[sKey]);
+                        if (oKey && parsed[oKey]) otherNames = String(parsed[oKey]);
                     } catch (e) {
                         console.warn("JSON Parse failed for extracted text", textContent);
                     }
                 }
 
-                // Sanitize filename
-                surname = surname.replace(/[^a-z0-9]/gi, '_');
-                otherNames = otherNames.replace(/[^a-z0-9]/gi, '_');
+                // Sanitize filename but preserve letters, numbers, spaces, and hyphens (prevent losing accents or spaces)
+                surname = surname.trim().replace(/[<>:"/\\|?*\x00-\x1F]/g, '').replace(/\s+/g, '_');
+                otherNames = otherNames.trim().replace(/[<>:"/\\|?*\x00-\x1F]/g, '').replace(/\s+/g, '_');
                 item.extractedName = `${surname}_${otherNames}`;
 
                 item.status = 'Done';
@@ -1610,7 +1751,57 @@
                 item.status = 'Error';
                 item.extractedName = err.message || 'Processing failed';
             }
-            updateUI();
+            updateUI(false, item);
+        }
+
+        // ─── Search / Filter ─────────────────────────────────────────────────────
+        const searchInput = document.getElementById('search-input');
+        const searchClear = document.getElementById('search-clear');
+        const searchCount = document.getElementById('search-count');
+        let searchDebounce;
+
+        searchInput.addEventListener('input', () => {
+            clearTimeout(searchDebounce);
+            searchDebounce = setTimeout(applySearchFilter, 120);
+            searchClear.style.display = searchInput.value.length > 0 ? 'block' : 'none';
+        });
+
+        searchClear.addEventListener('click', () => {
+            searchInput.value = '';
+            searchClear.style.display = 'none';
+            applySearchFilter();
+            searchInput.focus();
+        });
+
+        function applySearchFilter() {
+            const query = searchInput.value.trim().toLowerCase();
+
+            if (!query) {
+                // Show all cards
+                Array.from(cardGrid.children).forEach(card => {
+                    card.style.display = '';
+                });
+                searchCount.textContent = '';
+                return;
+            }
+
+            let matchCount = 0;
+            filesData.forEach(item => {
+                const card = document.getElementById(`card-${item.id}`);
+                if (!card) return;
+
+                const nameMatch = (item.extractedName || '').toLowerCase().includes(query);
+                const fileMatch = (item.file?.name || '').toLowerCase().includes(query);
+
+                if (nameMatch || fileMatch) {
+                    card.style.display = '';
+                    matchCount++;
+                } else {
+                    card.style.display = 'none';
+                }
+            });
+
+            searchCount.textContent = `${matchCount} of ${filesData.length}`;
         }
     </script>
 </body>
