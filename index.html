@@ -851,6 +851,10 @@
 
         // Wire header buttons — handle pre-load clicks gracefully
         headerLoginBtn.addEventListener('click', () => {
+            if (window.location.protocol === 'file:') {
+                showNetworkToast('⚠ Authentication requires a local web server (e.g. Live Server). Cannot run from file://', '#ef4444');
+                return;
+            }
             if (!clerkReady || !window.Clerk) {
                 showNetworkToast('⏳ Authentication is loading…', '#f59e0b');
                 return;
@@ -859,6 +863,10 @@
             catch (e) { console.error('openSignIn error', e); showNetworkToast('⚠ Could not open sign-in — please try again', '#ef4444'); }
         });
         headerSignupBtn.addEventListener('click', () => {
+            if (window.location.protocol === 'file:') {
+                showNetworkToast('⚠ Authentication requires a local web server (e.g. Live Server). Cannot run from file://', '#ef4444');
+                return;
+            }
             if (!clerkReady || !window.Clerk) {
                 showNetworkToast('⏳ Authentication is loading…', '#f59e0b');
                 return;
