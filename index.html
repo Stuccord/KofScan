@@ -784,10 +784,10 @@
                     <label style="color: #94a3b8; font-weight: 500;">Concurrency:</label>
                     <select id="concurrency" class="select-input">
                         <option value="2">2 at a time</option>
-                        <option value="4">4 at a time</option>
+                        <option value="4" selected>4 at a time</option>
                         <option value="8">8 at a time</option>
                         <option value="100">100 at a time</option>
-                        <option value="1000" selected>Max Parallel (Fastest)</option>
+                        <option value="1000">Max Parallel (Fastest)</option>
                     </select>
                 </div>
                 <button class="btn-primary" id="process-btn">Process All Images</button>
@@ -1120,6 +1120,98 @@
             if (itemIndex > -1) {
                 URL.revokeObjectURL(filesData[itemIndex].url);
                 filesData.splice(itemIndex, 1);
+                updateUI();
+            }
+        };
+
+        // Rotate Single Card Image 90 Degrees Clockwise
+        window.rotateCardImage = async function (id) {
+            const item = filesData.find(f => f.id === id);
+            if (!item || item.status === 'Processing' || item.heicPending) return;
+
+            const card = document.getElementById(`card-${item.id}`);
+            const rotateBtn = card ? card.querySelector('.rotate-btn') : null;
+            let originalText = '';
+            if (rotateBtn) {
+                originalText = rotateBtn.textContent;
+                rotateBtn.disabled = true;
+                rotateBtn.textContent = 'Rotating...';
+            }
+
+            try {
+                // Load current image
+                const img = new Image();
+                await new Promise((resolve, reject) => {
+                    img.onload = resolve;
+                    img.onerror = () => reject(new Error('Failed to load image for rotation'));
+                    img.src = item.url;
+                });
+
+                // Create a canvas with swapped width/height for 90deg rotation
+                const canvas = document.createElement('canvas');
+                canvas.width = img.height;
+                canvas.height = img.width;
+
+                const ctx = canvas.getContext('2d');
+                // Rotate 90 degrees clockwise
+                ctx.translate(canvas.width / 2, canvas.height / 2);
+                ctx.rotate(90 * Math.PI / 180);
+                ctx.drawImage(img, -img.width / 2, -img.height / 2);
+
+                // Convert canvas to jpeg blob
+                const rotatedBlob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.9));
+                
+                // Create a new File object
+                const rotatedFile = new File(
+                    [rotatedBlob],
+                    item.file.name,
+                    { type: 'image/jpeg' }
+                );
+
+                // Revoke old URL if it's an object URL
+                if (item.url && !item.url.startsWith('data:')) {
+                    URL.revokeObjectURL(item.url);
+                }
+
+                // Update item
+                item.file = rotatedFile;
+                item.url = URL.createObjectURL(rotatedFile);
+                
+                // Set status to Error with "Ready to retry" so the global Retry Errors button sees it.
+                if (item.status === 'Done' || item.status === 'Error') {
+                    item.status = 'Error';
+                    item.extractedName = 'Ready to retry';
+                } else {
+                    item.status = 'Pending';
+                    item.extractedName = '';
+                }
+
+                updateUI();
+                showNetworkToast('🔄 Image rotated 90° clockwise', '#00d4ff');
+            } catch (err) {
+                console.error('Rotation failed', err);
+                showNetworkToast('⚠ Rotation failed', '#ef4444');
+                if (rotateBtn) {
+                    rotateBtn.disabled = false;
+                    rotateBtn.textContent = originalText;
+                }
+            }
+        };
+
+        // Retry/Process a Single Card
+        window.retrySingleCard = async function (id) {
+            const item = filesData.find(f => f.id === id);
+            if (!item || isProcessing || item.status === 'Processing') return;
+
+            const apiKey = apiKeyInput.value.trim();
+
+            isProcessing = true;
+            updateUI();
+
+            try {
+                await processItem(item, apiKey);
+            } finally {
+                isProcessing = false;
                 updateUI();
             }
         };
@@ -1509,6 +1601,8 @@
                     <div class="card-extracted-name"></div>
                     <div style="display: flex; gap: 10px; margin-top: auto;">
                         <button class="card-action-btn dl-btn" onclick="downloadSingle('${item.id}')">Download PDF</button>
+                        <button class="card-action-btn retry-card-btn" onclick="retrySingleCard('${item.id}')" style="background: rgba(0, 212, 255, 0.08); color: var(--electric-cyan); border-color: rgba(0, 212, 255, 0.3);">Process</button>
+                        <button class="card-action-btn rotate-btn" onclick="rotateCardImage('${item.id}')" style="background: rgba(255, 255, 255, 0.05); color: #e2e8f0; border-color: rgba(255, 255, 255, 0.15);">🔄 Rotate 90°</button>
                     </div>
                 `;
                 cardGrid.appendChild(card);
@@ -1543,6 +1637,22 @@
                 dlBtn.disabled = false;
             } else {
                 dlBtn.style.display = 'none';
+            }
+
+            const retryCardBtn = card.querySelector('.retry-card-btn');
+            if (retryCardBtn) {
+                if (item.status === 'Error' || item.status === 'Pending') {
+                    retryCardBtn.style.display = 'inline-block';
+                    retryCardBtn.disabled = isProcessing;
+                    retryCardBtn.textContent = item.status === 'Error' ? 'Retry' : 'Process';
+                } else {
+                    retryCardBtn.style.display = 'none';
+                }
+            }
+
+            const rotateBtn = card.querySelector('.rotate-btn');
+            if (rotateBtn) {
+                rotateBtn.disabled = item.status === 'Processing';
             }
         }
 
