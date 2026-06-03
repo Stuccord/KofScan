@@ -240,6 +240,17 @@
             animation: pulseGlowBtn 1.5s infinite;
         }
 
+        .btn-danger {
+            background: linear-gradient(90deg, #ef4444, #b91c1c);
+            box-shadow: 0 0 15px rgba(239, 68, 68, 0.4);
+            animation: none;
+        }
+
+        .btn-danger:not(:disabled):hover {
+            box-shadow: 0 0 25px rgba(239, 68, 68, 0.8);
+            transform: scale(1.03);
+        }
+
         /* Stats & Progress */
         .stats-bar {
             display: flex;
@@ -683,11 +694,6 @@
                 text-align: center;
             }
 
-            .auth-card {
-                padding: 40px 20px !important;
-                width: 92%;
-                max-width: none;
-            }
             
             #drop-zone div:first-child {
                 font-size: 3rem !important;
@@ -712,31 +718,6 @@
 </head>
 
 <body>
-    <!-- Clerk Auth Modal -->
-    <div id="clerk-auth-container"
-        style="position:fixed; top:0; left:0; width:100vw; height:100vh; background:rgba(5,8,16,0.92); backdrop-filter: blur(14px); z-index:10000; display:none; justify-content:center; align-items:center;">
-        <div class="glass-panel" style="position:relative; width:min(420px, 94vw); max-height:90vh; overflow-y:auto; box-shadow: 0 0 60px rgba(0,212,255,0.15); border-radius:20px;">
-            <!-- Close button -->
-            <button id="clerk-close-btn" style="position:absolute; top:14px; right:16px; background:transparent; border:none; color:#94a3b8; font-size:1.4rem; cursor:pointer; z-index:1; padding:4px 8px; line-height:1;">✕</button>
-
-            <!-- Tab switcher -->
-            <div style="display:flex; border-bottom:1px solid rgba(0,212,255,0.12); padding:0 24px;">
-                <button id="tab-signin" onclick="showAuthTab('signin')" style="flex:1; background:transparent; border:none; border-bottom:2px solid var(--electric-cyan); color:var(--electric-cyan); padding:18px 0; font-size:0.95rem; font-family:'Exo 2',sans-serif; font-weight:600; cursor:pointer;">Sign In</button>
-                <button id="tab-signup" onclick="showAuthTab('signup')" style="flex:1; background:transparent; border:none; border-bottom:2px solid transparent; color:#64748b; padding:18px 0; font-size:0.95rem; font-family:'Exo 2',sans-serif; font-weight:600; cursor:pointer;">Create Account</button>
-            </div>
-
-            <!-- Loading overlay (shown while Clerk JS is loading, never touches the mount divs) -->
-            <div id="clerk-loading-overlay" style="padding:50px 20px; text-align:center; color:#94a3b8; font-family:'IBM Plex Mono',monospace;">
-                <div style="width:36px;height:36px;border:3px solid rgba(0,212,255,0.25);border-top-color:#00d4ff;border-radius:50%;animation:spin 0.8s linear infinite;margin:0 auto 20px;"></div>
-                <div>Loading authentication…</div>
-            </div>
-
-            <!-- Clerk embedded sign-in (kept empty until Clerk mounts) -->
-            <div id="clerk-signin-mount" style="padding:8px 0 0; display:none;"></div>
-            <!-- Clerk embedded sign-up (kept empty until Clerk mounts) -->
-            <div id="clerk-signup-mount" style="display:none; padding:8px 0 0;"></div>
-        </div>
-    </div>
 
     <div id="noise-overlay"></div>
     <div id="stars-container"></div>
@@ -857,123 +838,112 @@
         let stopProcessing = false;
         let cachedNoisePattern = null;
 
-        // ── Clerk Auth (uses custom modal with embedded components) ──────
+        // ── Clerk Auth (built-in modals · retry · sign-out handling) ─────
         const clerkPubKey = 'pk_test_ZW5kbGVzcy15YWstOTcuY2xlcmsuYWNjb3VudHMuZGV2JA';
+        let clerkReady = false;
+        let userButtonMounted = false;
+        let clerkLoadAttempts = 0;
 
-        // Helper: show auth modal and switch between sign-in / sign-up tabs
-        window.showAuthModal = function(tab = 'signin') {
-            document.getElementById('clerk-auth-container').style.display = 'flex';
-            showAuthTab(tab);
-        };
-        window.hideAuthModal = function() {
-            document.getElementById('clerk-auth-container').style.display = 'none';
-        };
-        window.showAuthTab = function(tab) {
-            const siMount = document.getElementById('clerk-signin-mount');
-            const suMount = document.getElementById('clerk-signup-mount');
-            const siTab   = document.getElementById('tab-signin');
-            const suTab   = document.getElementById('tab-signup');
-            if (tab === 'signin') {
-                siMount.style.display = ''; suMount.style.display = 'none';
-                siTab.style.color = 'var(--electric-cyan)'; siTab.style.borderBottomColor = 'var(--electric-cyan)';
-                suTab.style.color = '#64748b'; suTab.style.borderBottomColor = 'transparent';
-            } else {
-                siMount.style.display = 'none'; suMount.style.display = '';
-                suTab.style.color = 'var(--electric-cyan)'; suTab.style.borderBottomColor = 'var(--electric-cyan)';
-                siTab.style.color = '#64748b'; siTab.style.borderBottomColor = 'transparent';
+        const headerLoginBtn  = document.getElementById('header-login-btn');
+        const headerSignupBtn = document.getElementById('header-signup-btn');
+        const authHint        = document.getElementById('auth-hint');
+        const userButtonEl    = document.getElementById('user-button');
+
+        // Wire header buttons — handle pre-load clicks gracefully
+        headerLoginBtn.addEventListener('click', () => {
+            if (!clerkReady || !window.Clerk) {
+                showNetworkToast('⏳ Authentication is loading…', '#f59e0b');
+                return;
             }
-        };
-
-        // Wire header buttons immediately — no waiting for Clerk
-        document.getElementById('header-login-btn').addEventListener('click',  () => showAuthModal('signin'));
-        document.getElementById('header-signup-btn').addEventListener('click', () => showAuthModal('signup'));
-
-        // Modal close handlers
-        document.getElementById('clerk-close-btn').addEventListener('click', hideAuthModal);
-        document.getElementById('clerk-auth-container').addEventListener('click', function(e) {
-            if (e.target === this) hideAuthModal();
+            try { window.Clerk.openSignIn(); }
+            catch (e) { console.error('openSignIn error', e); showNetworkToast('⚠ Could not open sign-in — please try again', '#ef4444'); }
+        });
+        headerSignupBtn.addEventListener('click', () => {
+            if (!clerkReady || !window.Clerk) {
+                showNetworkToast('⏳ Authentication is loading…', '#f59e0b');
+                return;
+            }
+            try { window.Clerk.openSignUp(); }
+            catch (e) { console.error('openSignUp error', e); showNetworkToast('⚠ Could not open sign-up — please try again', '#ef4444'); }
         });
 
-        const clerkScript = document.createElement('script');
-        clerkScript.setAttribute('data-clerk-publishable-key', clerkPubKey);
-        clerkScript.async = true;
-        clerkScript.src = 'https://cdn.jsdelivr.net/npm/@clerk/clerk-js@latest/dist/clerk.browser.js';
+        // Shared auth-state handlers (prevents duplicated logic)
+        function onSignedIn() {
+            headerLoginBtn.style.display  = 'none';
+            headerSignupBtn.style.display = 'none';
+            if (authHint) authHint.style.display = 'none';
+            if (!userButtonMounted) {
+                window.Clerk.mountUserButton(userButtonEl);
+                userButtonMounted = true;
+            }
+            setTimeout(loadState, 50);
+        }
+        function onSignedOut() {
+            headerLoginBtn.style.display  = '';
+            headerSignupBtn.style.display = '';
+            if (authHint) authHint.style.display = '';
+            try { window.Clerk.unmountUserButton(userButtonEl); } catch (_) {}
+            userButtonEl.innerHTML = '';
+            userButtonMounted = false;
+        }
 
-        clerkScript.addEventListener('load', async function () {
-            try {
-                await window.Clerk.load({
-                    appearance: {
-                        variables: {
-                            colorPrimary:          '#00d4ff',
-                            colorBackground:       '#0a1628',
-                            colorText:             '#ffffff',
-                            colorInputBackground:  'rgba(255,255,255,0.07)',
-                            colorInputText:        '#e8f4fd',
-                            borderRadius:          '10px'
-                        },
-                        elements: {
-                            card: 'background:transparent; box-shadow:none; border:none;',
-                            rootBox: 'width:100%;'
+        // Load Clerk JS with one automatic retry on network failure
+        function loadClerkScript() {
+            clerkLoadAttempts++;
+            const s = document.createElement('script');
+            s.setAttribute('data-clerk-publishable-key', clerkPubKey);
+            s.async = true;
+            // Cache-bust on retry to avoid cached failures
+            s.src = 'https://cdn.jsdelivr.net/npm/@clerk/clerk-js@latest/dist/clerk.browser.js'
+                  + (clerkLoadAttempts > 1 ? '?_=' + Date.now() : '');
+
+            s.addEventListener('load', async function () {
+                try {
+                    await window.Clerk.load({
+                        appearance: {
+                            variables: {
+                                colorPrimary:          '#00d4ff',
+                                colorBackground:       '#0a1628',
+                                colorText:             '#ffffff',
+                                colorInputBackground:  'rgba(255,255,255,0.07)',
+                                colorInputText:        '#e8f4fd',
+                                borderRadius:          '10px'
+                            }
                         }
-                    }
-                });
-
-                const userButton     = document.getElementById('user-button');
-                const headerLoginBtn  = document.getElementById('header-login-btn');
-                const headerSignupBtn = document.getElementById('header-signup-btn');
-                const authHint        = document.getElementById('auth-hint');
-
-                if (window.Clerk.user) {
-                    // Already signed in
-                    headerLoginBtn.style.display  = 'none';
-                    headerSignupBtn.style.display = 'none';
-                    if (authHint) authHint.style.display = 'none';
-                    window.Clerk.mountUserButton(userButton);
-                    setTimeout(loadState, 50);
-                } else {
-                    // Mount embedded components — clear loading overlay first
-                    const overlay = document.getElementById('clerk-loading-overlay');
-                    const siMount = document.getElementById('clerk-signin-mount');
-                    const suMount = document.getElementById('clerk-signup-mount');
-
-                    window.Clerk.mountSignIn(siMount, {
-                        afterSignInUrl: window.location.href,
-                        routing: 'virtual'
-                    });
-                    window.Clerk.mountSignUp(suMount, {
-                        afterSignUpUrl: window.location.href,
-                        routing: 'virtual'
                     });
 
-                    // Hide spinner, show the mounted forms
-                    if (overlay) overlay.style.display = 'none';
-                    siMount.style.display = ''; // sign-in visible by default
-                    // suMount stays hidden until user clicks Create Account tab
+                    clerkReady = true;
 
-                    // Listen for successful sign-in
+                    // Handle current session state
+                    if (window.Clerk.user) onSignedIn();
+
+                    // Listen for ALL auth changes (sign-in, sign-up, AND sign-out)
                     window.Clerk.addListener(({ user }) => {
-                        if (user) {
-                            hideAuthModal();
-                            headerLoginBtn.style.display  = 'none';
-                            headerSignupBtn.style.display = 'none';
-                            if (authHint) authHint.style.display = 'none';
-                            window.Clerk.mountUserButton(userButton);
-                            loadState();
-                        }
+                        if (user) onSignedIn();
+                        else      onSignedOut();
                     });
+                } catch (err) {
+                    console.error('Clerk init failed:', err);
+                    showNetworkToast('⚠ Auth unavailable — app works without sign-in', '#f59e0b');
                 }
-            } catch (err) {
-                console.error('Clerk failed to load:', err);
-                showNetworkToast('⚠ Auth unavailable — app works without sign-in', '#f59e0b');
-            }
-        });
+            });
 
-        clerkScript.addEventListener('error', function () {
-            console.warn('Clerk script failed to load — offline mode.');
-            showNetworkToast('⚠ Auth service unavailable — limited mode', '#f59e0b');
-        });
+            s.addEventListener('error', function () {
+                this.remove();
+                if (clerkLoadAttempts < 2) {
+                    console.warn('Clerk script failed — retrying in 3s…');
+                    showNetworkToast('⚠ Auth loading failed — retrying…', '#f59e0b');
+                    setTimeout(loadClerkScript, 3000);
+                } else {
+                    console.warn('Clerk unavailable after retries.');
+                    showNetworkToast('⚠ Auth service unavailable — app works without sign-in', '#f59e0b');
+                }
+            });
 
-        document.body.appendChild(clerkScript);
+            document.body.appendChild(s);
+        }
+
+        loadClerkScript();
 
         // Elements
         const dropZone = document.getElementById('drop-zone');
@@ -1658,13 +1628,23 @@
 
         // ─── Process Logic (Persistent Worker Pool) ─────────────────────────────
         processBtn.addEventListener('click', async () => {
-            if (isProcessing) return;
+            // If already processing, trigger stop
+            if (isProcessing) {
+                stopProcessing = true;
+                processBtn.textContent = 'Stopping…';
+                processBtn.disabled = true;
+                processBtn.classList.remove('active-pulse');
+                processBtn.classList.remove('btn-danger');
+                return;
+            }
+
             const apiKey = apiKeyInput.value.trim();
 
             isProcessing = true;
             stopProcessing = false;
-            processBtn.classList.add('active-pulse');
-            processBtn.textContent = 'Processing...';
+            processBtn.classList.remove('btn-primary');
+            processBtn.classList.add('btn-danger');
+            processBtn.textContent = '⏹ Stop Processing';
 
             if (!apiKey) {
                 showNetworkToast('⚡ No API Key entered. Running in Ultra-Fast Local Parser Mode (0ms delay)!', '#00d4ff');
@@ -1692,7 +1672,22 @@
             const workers = Array.from({ length: concurrency }, () => worker());
             await Promise.all(workers);
 
+            // Reset any in-flight items back to Pending so they can be resumed
+            if (stopProcessing) {
+                filesData.forEach(f => {
+                    if (f.status === 'Processing') {
+                        f.status = 'Pending';
+                        f.extractedName = '';
+                    }
+                });
+                showNetworkToast('⏹ Processing stopped — remaining items can be resumed', '#f59e0b');
+            }
+
             isProcessing = false;
+            stopProcessing = false;
+            processBtn.disabled = false;
+            processBtn.classList.remove('btn-danger');
+            processBtn.classList.add('btn-primary');
             processBtn.classList.remove('active-pulse');
             processBtn.textContent = 'Process All Images';
             updateUI();
